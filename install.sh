@@ -26,7 +26,7 @@ if [ "$EUID" -ne 0 ]
 fi
 
 if [ $# == 0 ] || [ $# == 3 ] ; then
-  echo "Usage: ./<cmd> YES [branch] [fat32 root] [ext4 root]"
+  echo "Usage: ./<cmd> YES [branch] [fat32 root] [ext4 root] [user]"
   exit 1
 fi
 
@@ -49,7 +49,12 @@ GITHUBPROJECT="Circuit-Gem"
 GITHUBURL="https://github.com/kiteretro/$GITHUBPROJECT"
 PIHOMEDIR="$DEST/home/pi"
 BINDIR="$PIHOMEDIR/$GITHUBPROJECT"
-USER="pi"
+
+if [[ $5 != "" ]] ; then
+  USER=$5
+else
+  USER="pi"
+fi
 
 if [[ $2 != "" ]] ; then
   BRANCH=$2

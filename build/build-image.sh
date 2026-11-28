@@ -25,7 +25,7 @@ if [ "$EUID" -ne 0 ]
   exit 1
 fi
 
-if [ $# != 2 ] && [ $# != 3 ] ; then
+if [ $# < 2 ] && [ $# > 4 ]; then
   echo "Usage: ./<cmd> YES <image.img> [branch] [user]"
   exit 1
 fi
@@ -133,12 +133,11 @@ fi
 execute "cp $IMG $OUTFILE"
 
 # Mount
-execute "mount -o loop,offset=4194304 $OUTFILE $MOUNTFAT32"
-#execute "mount -o loop,offset=63963136 $OUTFILE $MOUNTEXT4"  # OLD IMAGES
-execute "mount -o loop,offset=272629760 $OUTFILE $MOUNTEXT4"
+execute "mount -o loop,offset=4194304,sizelimit=268435456 $OUTFILE $MOUNTFAT32"
+execute "mount -o loop,offset=272629760,sizelimit=2865758208 $OUTFILE $MOUNTEXT4"
 
 # Install
-execute "../install.sh YES $BRANCH $MOUNTFAT32 $MOUNTEXT4"
+execute "../install.sh YES $BRANCH $MOUNTFAT32 $MOUNTEXT4 $USER"
 
 # Unmount
 execute "umount $MOUNTFAT32"
