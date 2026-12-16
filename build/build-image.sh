@@ -25,8 +25,8 @@ if [ "$EUID" -ne 0 ]
   exit 1
 fi
 
-if [ $# < 2 ] && [ $# > 4 ]; then
-  echo "Usage: ./<cmd> YES <image.img> [branch] [user]"
+if [ $# -lt 2 ] || [ $# -gt 3 ]; then
+  echo "Usage: ./<cmd> YES <image.img> [branch]"
   exit 1
 fi
 
@@ -43,15 +43,9 @@ else
   BRANCH="master"
 fi
 
-if [[ $4 != "" ]] ; then
-  USER=$4
-else
-  USER="pi"
-fi
-
 BUILD="GEM_"$(date +"%Y%m%d-%H%M%S")
 GITHUBPROJECT="Circuit-Gem"
-GITHUBURL="https://github.com/kiteretro/$GITHUBPROJECT"
+GITHUBURL="https://github.com/leadenmoth/$GITHUBPROJECT"
 PIHOMEDIR="$DEST/home/pi"
 BINDIR="$PIHOMEDIR/$GITHUBPROJECT"
 
@@ -115,6 +109,8 @@ if exists $OUTFILE ; then
   exit 1
 fi
 
+execute "mkdir -p $MOUNTFAT32 $MOUNTEXT4"
+
 # Check the mounted dir is clean
 MNTDIRCLEANCOUNT=$(ls $MOUNTFAT32 | wc -l)
 if [ $MNTDIRCLEANCOUNT != 0 ] ; then
@@ -132,16 +128,43 @@ fi
 # Copy img to new + name
 execute "cp $IMG $OUTFILE"
 
+# Release mounts and the loop device if the build stops half way
+LOOPDEV=""
+cleanup() {
+  mountpoint -q $MOUNTEXT4 && umount $MOUNTEXT4
+  mountpoint -q $MOUNTFAT32 && umount $MOUNTFAT32
+  if [ -n "$LOOPDEV" ] ; then
+    losetup -d $LOOPDEV
+  fi
+}
+trap cleanup EXIT
+
+# Attach with partition scanning, so partition offsets and sizes are read from
+# the image instead of being hardcoded per base image
+LOOPDEV=$(losetup -Pf --show $OUTFILE)
+if [ -z "$LOOPDEV" ] ; then
+  echo "ERROR: Could not attach [$OUTFILE] to a loop device"
+  exit 1
+fi
+for PART in "${LOOPDEV}p1" "${LOOPDEV}p2" ; do
+  if [ ! -b "$PART" ] ; then
+    echo "ERROR: Partition [$PART] not found, is the image a two partition Raspberry Pi image?"
+    exit 1
+  fi
+done
+
 # Mount
-execute "mount -o loop,offset=4194304,sizelimit=268435456 $OUTFILE $MOUNTFAT32"
-execute "mount -o loop,offset=272629760,sizelimit=2865758208 $OUTFILE $MOUNTEXT4"
+execute "mount ${LOOPDEV}p1 $MOUNTFAT32"
+execute "mount ${LOOPDEV}p2 $MOUNTEXT4"
 
 # Install
-execute "../install.sh YES $BRANCH $MOUNTFAT32 $MOUNTEXT4 $USER"
+execute "../install.sh YES $BRANCH $MOUNTFAT32 $MOUNTEXT4"
 
 # Unmount
 execute "umount $MOUNTFAT32"
 execute "umount $MOUNTEXT4"
+execute "losetup -d $LOOPDEV"
+LOOPDEV=""
 
 # DONE
 echo "SUCCESS: Image [$OUTFILE] has been built!"

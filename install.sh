@@ -26,7 +26,7 @@ if [ "$EUID" -ne 0 ]
 fi
 
 if [ $# == 0 ] || [ $# == 3 ] ; then
-  echo "Usage: ./<cmd> YES [branch] [fat32 root] [ext4 root] [user]"
+  echo "Usage: ./<cmd> YES [branch] [fat32 root] [ext4 root]"
   exit 1
 fi
 
@@ -46,14 +46,16 @@ else
 fi
 
 GITHUBPROJECT="Circuit-Gem"
-GITHUBURL="https://github.com/kiteretro/$GITHUBPROJECT"
+GITHUBURL="https://github.com/leadenmoth/$GITHUBPROJECT"
 PIHOMEDIR="$DEST/home/pi"
 BINDIR="$PIHOMEDIR/$GITHUBPROJECT"
 
-if [[ $5 != "" ]] ; then
-  USER=$5
-else
-  USER="pi"
+# Numeric uid:gid of the pi user, read from the target system. Names are not
+# used with chown, as they would be resolved against the build host's
+# /etc/passwd instead of the image's.
+OWNER=$(grep '^pi:' $DEST/etc/passwd | cut -d: -f3,4)
+if [[ $OWNER == "" ]] ; then
+  OWNER="1000:1000"
 fi
 
 if [[ $2 != "" ]] ; then
@@ -115,7 +117,7 @@ echo "INSTALLING.."
 if ! exists "$BINDIR/LICENSE" ; then
   execute "git clone --recursive --depth 1 --branch $BRANCH $GITHUBURL $BINDIR"
 fi
-execute "chown -R $USER:$USER $BINDIR"
+execute "chown -R $OWNER $BINDIR"
 
 #####################################################################
 # Copy required to /boot
@@ -130,7 +132,8 @@ fi
 # Cmdline.txt bits
 if ! exists "$DESTBOOT/cmdline_ORIGINAL.txt" ; then
   execute "cp $DESTBOOT/cmdline.txt $DESTBOOT/cmdline_ORIGINAL.txt"
-  execute "sed -i \"s/plymouth.enable=0/plymouth.enable=0 spidev.bufsiz=16384/\" $DESTBOOT/cmdline.txt"
+  # Append to the single line, as the image's cmdline.txt may lack plymouth.enable=0
+  execute "sed -i 's/[[:space:]]*$/ spidev.bufsiz=16384/' $DESTBOOT/cmdline.txt"
 fi
 
 #####################################################################
@@ -146,7 +149,7 @@ if ! exists "$DEST/opt/retropie/configs/all/autostart_ORIGINAL.sh" ; then
   execute "cp $BINDIR/settings/splashscreen.list $DEST/etc/splashscreen.list"
 fi
 execute "cp $BINDIR/settings/autostart.sh $DEST/opt/retropie/configs/all/autostart.sh"
-execute "chown $USER:$USER $DEST/opt/retropie/configs/all/autostart.sh"
+execute "chown $OWNER $DEST/opt/retropie/configs/all/autostart.sh"
 
 # Copy ES safe shutdown script
 execute "cp $BINDIR/settings/cs_shutdown.sh $DEST/opt/cs_shutdown.sh"
@@ -166,7 +169,8 @@ if ! exists "$DEST/etc/emulationstation/themes/tft/system/theme.xml" ; then
 fi
 
 # Copy a default es_settings.cfg file
-execute "cp -p $BINDIR/settings/es_settings.cfg $DEST/opt/retropie/configs/all/emulationstation/es_settings.cfg"
+execute "cp $BINDIR/settings/es_settings.cfg $DEST/opt/retropie/configs/all/emulationstation/es_settings.cfg"
+execute "chown $OWNER $DEST/opt/retropie/configs/all/emulationstation/es_settings.cfg"
 
 # Enable 30sec autosave
 execute "sed -i \"s/# autosave_interval =/autosave_interval = \"30\"/\" $DEST/opt/retropie/configs/all/retroarch.cfg"
@@ -182,6 +186,9 @@ if [[ $BUSTER != '' ]] ; then
   execute "dpkg -x $BINDIR/settings/rfkill_2.33.1-0.1_armhf.deb $DEST/"
   # Install wiringPi
   execute "dpkg -x $BINDIR/settings/wiringpi_2.50_armhf.deb $DEST/"
+  # The 2.50 deb ships these links pointing into the packager's home directory
+  execute "ln -sf libwiringPi.so.2.50 $DEST/usr/lib/libwiringPi.so"
+  execute "ln -sf libwiringPiDev.so.2.50 $DEST/usr/lib/libwiringPiDev.so"
 else
   # Install rfkill
   execute "dpkg -x $BINDIR/settings/rfkill_0.5-1_armhf.deb $DEST/"
@@ -219,18 +226,15 @@ execute "cp $BINDIR/cs-fbcp/cs-fbcp.service $DEST/lib/systemd/system/cs-fbcp.ser
 execute "ln -s /lib/systemd/system/cs-fbcp.service $DEST/etc/systemd/system/cs-fbcp.service"
 execute "ln -s /lib/systemd/system/cs-fbcp.service $DEST/etc/systemd/system/multi-user.target.wants/cs-fbcp.service"
 
-# Install SPLASH service
-execute "cp $BINDIR/cs-splash/cs-splash.service $DEST/lib/systemd/system/cs-splash.service"
-
-execute "ln -s /lib/systemd/system/cs-splash.service $DEST/etc/systemd/system/cs-splash.service"
-execute "ln -s /lib/systemd/system/cs-splash.service $DEST/etc/systemd/system/sysinit.target.wants/cs-splash.service"
+# The SPLASH service is not installed: it leaves the display blank on the Pi
+# Zero 2 W, and the HUD shows the same splash. Copies from earlier installs are
+# removed above.
 
 # Enable if ran locally
 if [[ $DEST == "" ]] ; then
   execute "systemctl daemon-reload"
   execute "systemctl restart cs-hud.service"
   execute "systemctl restart cs-fbcp.service"
-  execute "systemctl enable cs-splash.service"
 fi
 
 #####################################################################

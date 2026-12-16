@@ -9,7 +9,7 @@ if [[ $ES_PID != "" ]] ; then
 
   # Touch the shutdown file
   touch /tmp/es-shutdown
-  chown pi:pi /tmp/es-shutdown
+  chown $(ps -o user= -p $ES_PID) /tmp/es-shutdown
 
   # Tell ES to terminate
   kill -s SIGTERM $ES_PID
